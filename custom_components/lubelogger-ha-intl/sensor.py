@@ -293,8 +293,15 @@ class BaseLubeLoggerSensor(CoordinatorEntity, SensorEntity):
         """Return if sensor is available."""
         return self._record is not None
     
+    # Class-level cache shared by every sensor instance: once a language's
+    # translation file has been read from disk, subsequent calls (from any
+    # sensor, for any vehicle) reuse the cached dict instead of re-opening
+    # the file. This is what turns "blocking I/O on every state update"
+    # into "blocking I/O once per language, ever".
+    _translations_cache: dict[str, dict] = {}
+
     def _load_translations(self) -> dict:
-        """Load translations for the current language."""
+        """Load translations for the current language (cached after first read)."""
         if not hasattr(self, 'hass') or not self.hass:
             return {}
         
@@ -307,6 +314,10 @@ class BaseLubeLoggerSensor(CoordinatorEntity, SensorEntity):
                 lang = lang.split('-')[0]
         except:
             lang = 'en'
+
+        # Serve from cache if we already loaded this language.
+        if lang in self._translations_cache:
+            return self._translations_cache[lang]
         
         # Try to load translation file
         translations = {}
@@ -327,6 +338,10 @@ class BaseLubeLoggerSensor(CoordinatorEntity, SensorEntity):
                         translations = json.load(f)
         except Exception as e:
             _LOGGER.debug("Error loading translations for %s: %s", lang, e)
+
+        # Cache the result (even an empty dict, so a missing file doesn't
+        # retry a filesystem check on every subsequent update).
+        self._translations_cache[lang] = translations
         
         return translations
     

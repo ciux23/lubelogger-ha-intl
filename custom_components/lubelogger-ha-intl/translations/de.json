@@ -1,0 +1,82 @@
+{
+    "title": "LubeLogger",
+    "config": {
+        "step": {
+            "user": {
+                "title": "LubeLogger einrichten",
+                "description": "Gib deine API-Zugangsdaten ein.",
+                "data": {
+                    "url": "API-URL",
+                    "username": "Benutzername",
+                    "password": "Passwort"
+                }
+            }
+        },
+        "error": {
+            "cannot_connect": "Verbindung fehlgeschlagen",
+            "invalid_auth": "Ungültige Zugangsdaten",
+            "unknown": "Unerwarteter Fehler"
+        },
+        "abort": {
+            "already_configured": "Bereits eingerichtet"
+        }
+    },
+    "entity": {
+        "sensor": {
+            "latest_odometer": {
+                "name": "Letzter Kilometerstand"
+            },
+            "latest_service": {
+                "name": "Letzte Wartung"
+            },
+            "latest_repair": {
+                "name": "Letzte Reparatur"
+            },
+            "latest_upgrade": {
+                "name": "Letzte Nachrüstung"
+            },
+            "latest_supply": {
+                "name": "Letzter Materialkauf"
+            },
+            "latest_gas": {
+                "name": "Letzter Tankvorgang"
+            },
+            "latest_tax": {
+                "name": "Letzte Steuerzahlung"
+            },
+            "next_plan": {
+                "name": "Nächstes Vorhaben"
+            },
+            "next_reminder": {
+                "name": "Nächste Erinnerung"
+            }
+        }
+    },
+    "state_attributes": {
+        "sensor": {
+            "next_reminder": {
+                "and_conjunction": " und ",
+                "urgency": {
+                    "NotUrgent": "Nicht dringend",
+                    "Urgent": "Dringend",
+                    "PastDue": "Überfällig"
+                },
+                "reminder_type": {
+                    "By time": "Nach Zeit",
+                    "By distance": "Nach Strecke",
+                    "Both": "Beides",
+                    "Mixed": "Gemischt"
+                },
+                "status": {
+                    "overdue_distance": "Seit {value} km überfällig",
+                    "overdue_days": "Seit {value} Tagen überfällig",
+                    "future_distance": "In {value} km",
+                    "future_days": "In {value} Tagen",
+                    "due_today": "Heute fällig",
+                    "due_now": "Jetzt fällig",
+                    "generic": "Unbekannter Status"
+                }
+            }
+        }
+    }
+}

@@ -177,12 +177,48 @@ def convert_fuel_consumption(value: Any) -> float | str:
     return round(num_value, 2)
 
 
+def _normalize_language(language: str | None) -> str:
+    """Normalize a Home Assistant language tag to its base language."""
+    if not language:
+        return "en"
+    return language.replace("-", "_").split("_")[0].lower() or "en"
+
+
+def _read_translations_file(language: str) -> dict:
+    """Read a translation file from disk.
+
+    This performs blocking file I/O, so it must only run in an executor
+    thread (via hass.async_add_executor_job), never in the event loop.
+    """
+    translations_dir = os.path.join(
+        os.path.dirname(os.path.abspath(__file__)), "translations"
+    )
+    for candidate in (language, "en"):
+        translation_file = os.path.join(translations_dir, f"{candidate}.json")
+        try:
+            with open(translation_file, encoding="utf-8") as f:
+                return json.load(f)
+        except FileNotFoundError:
+            continue
+        except (OSError, json.JSONDecodeError) as err:
+            _LOGGER.debug(
+                "Error loading translations for %s: %s", candidate, err
+            )
+            return {}
+    return {}
+
+
 async def async_setup_entry(
     hass: HomeAssistant,
     entry: ConfigEntry,
     async_add_entities: AddEntitiesCallback,
 ) -> None:
     """Set up LubeLogger sensors from a config entry."""
+    # Load translations in an executor thread before any entity is added,
+    # so extra_state_attributes never touches the filesystem from the
+    # event loop (HA flags that as a blocking call).
+    await BaseLubeLoggerSensor.async_preload_translations(hass)
+
     coordinator: LubeLoggerDataUpdateCoordinator = hass.data[DOMAIN] [
         entry.entry_id
     ]
@@ -293,58 +329,30 @@ class BaseLubeLoggerSensor(CoordinatorEntity, SensorEntity):
         """Return if sensor is available."""
         return self._record is not None
     
-    # Class-level cache shared by every sensor instance: once a language's
-    # translation file has been read from disk, subsequent calls (from any
-    # sensor, for any vehicle) reuse the cached dict instead of re-opening
-    # the file. This is what turns "blocking I/O on every state update"
-    # into "blocking I/O once per language, ever".
+    # Class-level cache shared by every sensor instance. It is filled once
+    # per language by async_preload_translations(), which reads the file in
+    # an executor thread during platform setup. _load_translations() itself
+    # never touches the filesystem: extra_state_attributes runs in the event
+    # loop, where open() is a blocking call HA warns about.
     _translations_cache: dict[str, dict] = {}
 
+    @classmethod
+    async def async_preload_translations(cls, hass: HomeAssistant) -> None:
+        """Load translations for the current language off the event loop."""
+        language = _normalize_language(hass.config.language)
+        if language in cls._translations_cache:
+            return
+        cls._translations_cache[language] = await hass.async_add_executor_job(
+            _read_translations_file, language
+        )
+
     def _load_translations(self) -> dict:
-        """Load translations for the current language (cached after first read)."""
-        if not hasattr(self, 'hass') or not self.hass:
+        """Return cached translations for the current language (no I/O)."""
+        if not getattr(self, "hass", None):
             return {}
-        
-        # Get current language (handle locales like it_IT -> it)
-        try:
-            lang = self.hass.config.language
-            if '_' in lang:
-                lang = lang.split('_')[0]
-            elif '-' in lang:
-                lang = lang.split('-')[0]
-        except:
-            lang = 'en'
+        language = _normalize_language(self.hass.config.language)
+        return self._translations_cache.get(language, {})
 
-        # Serve from cache if we already loaded this language.
-        if lang in self._translations_cache:
-            return self._translations_cache[lang]
-        
-        # Try to load translation file
-        translations = {}
-        try:
-            # Get the path to this integration
-            current_dir = os.path.dirname(os.path.abspath(__file__))
-            translations_dir = os.path.join(current_dir, "translations")
-            translation_file = os.path.join(translations_dir, f"{lang}.json")
-            
-            if os.path.exists(translation_file):
-                with open(translation_file, 'r', encoding='utf-8') as f:
-                    translations = json.load(f)
-            else:
-                # Fallback to English
-                en_file = os.path.join(translations_dir, "en.json")
-                if os.path.exists(en_file):
-                    with open(en_file, 'r', encoding='utf-8') as f:
-                        translations = json.load(f)
-        except Exception as e:
-            _LOGGER.debug("Error loading translations for %s: %s", lang, e)
-
-        # Cache the result (even an empty dict, so a missing file doesn't
-        # retry a filesystem check on every subsequent update).
-        self._translations_cache[lang] = translations
-        
-        return translations
-    
     def _translate_value(self, translation_key: str, default: str = None) -> str:
         """Translate a value using the translation files.
         
@@ -1097,7 +1105,9 @@ class LubeLoggerNextReminderSensor(BaseLubeLoggerSensor):
         # Ora combina le parti tradotte
         if translated_parts:
             if len(translated_parts) == 2:
-                and_conjunction = self._translate_attribute("next_reminder", "and_conjunction", " and ")
+                and_conjunction = self._translate_value(
+                    "state_attributes.sensor.next_reminder.and_conjunction", " and "
+                )
                 attrs["combined_display"] = f"{translated_parts[0]}{and_conjunction}{translated_parts[1]}"
             else:
                 attrs["combined_display"] = translated_parts[0]
